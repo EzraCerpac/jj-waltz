@@ -1552,6 +1552,90 @@ fn merge_removes_untracked_files_the_default_workspace_also_has() {
 }
 
 #[test]
+fn merge_refuses_equal_size_and_mtime_with_different_ignored_contents() {
+    skip_without_jj!();
+    let (repo, feature) = untracked_fixture();
+    let relative = ".env.local";
+    write_in(&feature, relative, "secret=1\n");
+    write_in(&repo.default_root, relative, "secret=2\n");
+    for root in [&feature, &repo.default_root] {
+        fs::File::options()
+            .write(true)
+            .open(root.join(relative))
+            .expect("open ignored file")
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .expect("set common timestamp");
+    }
+
+    repo.cmd()
+        .args(["merge", "feature-a", "--into", "main"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(".env.local"));
+
+    assert_eq!(main_history(&repo), ["trunk", "initial"]);
+    assert_eq!(
+        fs::read_to_string(feature.join(relative)).unwrap(),
+        "secret=1\n"
+    );
+    assert_eq!(
+        fs::read_to_string(repo.default_root.join(relative)).unwrap(),
+        "secret=2\n"
+    );
+    assert!(repo.workspace_names().contains(&"feature-a".to_owned()));
+    assert!(repo.bookmarks().contains(&"wip/feature-a".to_owned()));
+}
+
+#[cfg(unix)]
+#[test]
+fn merge_keeps_workspace_when_an_ignored_file_appears_after_landing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    skip_without_jj!();
+    let (repo, feature) = untracked_fixture();
+    // Introduce an ignored file after landing and before cleanup begins.
+    let proxy = repo._tempdir.path().join("proxy");
+    let script = proxy.join("jj");
+    let ignored = feature.join(".env.local");
+    fs::create_dir(&proxy).unwrap();
+    fs::write(
+        &script,
+        r#"#!/bin/sh
+export PATH="$JW_TEST_REAL_PATH"
+if [ "$3" = bookmark ] && [ "$4" = move ]; then
+    jj "$@" && printf 'secret=late\n' > "$JW_TEST_IGNORED_FILE"
+else
+    exec jj "$@"
+fi
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let original_path = env::var_os("PATH").unwrap();
+    let paths = std::iter::once(proxy).chain(env::split_paths(&original_path));
+    repo.cmd()
+        .env("PATH", env::join_paths(paths).unwrap())
+        .env("JW_TEST_REAL_PATH", &original_path)
+        .env("JW_TEST_IGNORED_FILE", &ignored)
+        .args(["merge", "feature-a", "--into", "main"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("is in bookmark main"))
+        .stderr(predicate::str::contains(
+            "its directory and registration were kept",
+        ))
+        .stderr(predicate::str::contains(".env.local"));
+
+    assert_eq!(
+        main_history(&repo),
+        ["ignore", "feature two", "feature one", "trunk", "initial"]
+    );
+    assert_eq!(fs::read_to_string(ignored).unwrap(), "secret=late\n");
+    assert!(repo.workspace_names().contains(&"feature-a".to_owned()));
+    assert!(repo.bookmarks().contains(&"wip/feature-a".to_owned()));
+}
+
+#[test]
 fn merge_keep_dir_lands_and_keeps_untracked_files() {
     skip_without_jj!();
     let (repo, feature) = untracked_fixture();

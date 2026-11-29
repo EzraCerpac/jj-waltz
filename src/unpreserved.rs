@@ -12,7 +12,7 @@ use crate::trash::Verdict;
 use anyhow::{Context, Result};
 use std::collections::HashSet;
 use std::ffi::OsStr;
-use std::fs::{self, File, Metadata};
+use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
@@ -193,14 +193,7 @@ fn has_identical_copy(path: &Path, reference: &Path) -> Result<bool> {
     if metadata.len() != reference_metadata.len() {
         return Ok(false);
     }
-    if same_modified_time(&metadata, &reference_metadata) {
-        return Ok(true);
-    }
     same_contents(path, reference)
-}
-
-fn same_modified_time(left: &Metadata, right: &Metadata) -> bool {
-    matches!((left.modified(), right.modified()), (Ok(left), Ok(right)) if left == right)
 }
 
 fn same_contents(left: &Path, right: &Path) -> Result<bool> {
