@@ -62,7 +62,10 @@ enum Commands {
     Repair(RepairCommand),
     #[command(about = "Print a workspace path")]
     Path(PathCommand),
-    #[command(alias = "rm", about = "Forget a workspace")]
+    #[command(
+        alias = "rm",
+        about = "Forget workspaces and delete their checkout directories by default"
+    )]
     Remove(RemoveCommand),
     #[command(about = "Land a workspace before your @ or onto a bookmark, then remove it")]
     Merge(MergeCommand),

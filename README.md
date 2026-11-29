@@ -3,7 +3,92 @@
 `jj-waltz` is a Jujutsu workspace switcher with the short binary name `jw`.
 It is built for fast parallel development, reliable shell integration, and clean distribution.
 
-Fish is the recommended shell for the best `jw` experience, including the richest completions and native directory-switching integration.
+## Quick start
+
+`jw` works inside an existing [Jujutsu](https://jj-vcs.github.io/jj/) repository.
+Have `jj` (0.39 or newer) and `git` on your `PATH`.
+The walkthrough below creates a disposable JJ repository to practice in.
+
+### Install
+
+Install the current source with Cargo (Rust 1.88 or newer).
+
+```bash
+cargo install --git https://github.com/EzraCerpac/jj-waltz --locked
+```
+
+You can also install a release from the public Homebrew tap.
+
+```bash
+brew install EzraCerpac/tap/jj-waltz
+```
+
+If `jw merge --help` fails after a Homebrew install, use the Cargo command above.
+
+### Shell setup
+
+Run the setup for your shell now.
+Add it to your shell's startup file to enable it in future sessions
+(for example, `~/.zshrc`, `~/.bashrc`, or `~/.config/fish/config.fish`).
+This lets `jw switch` change your shell's directory.
+Fish has the richest completions.
+If zsh already runs `compinit` in your startup file, put the `jw` line after it.
+
+```bash
+# bash
+eval "$(jw shell init bash)"
+
+# zsh
+autoload -Uz compinit && compinit
+eval "$(jw shell init zsh)"
+
+# fish
+jw shell init fish | source
+
+# elvish
+eval (jw shell init elvish | slurp)
+
+# PowerShell
+jw shell init powershell | Out-String | Invoke-Expression
+```
+
+Without shell initialization, `jw switch` prints the destination path.
+
+### Create and land a workspace
+
+In an empty scratch directory, create a demo repository and open a workspace.
+
+```bash
+jj git init jw-demo
+cd jw-demo
+jw switch greeting
+jw current
+```
+
+`jw switch greeting` creates and enters `jw-demo.greeting` next to `jw-demo`.
+`jw current` prints `greeting`.
+Make a small change there, then switch back to the original workspace.
+
+```bash
+echo Hello > greeting.txt
+jj describe -m "Add a greeting"
+jw switch default
+jw current
+```
+
+`jw current` now prints `default`.
+Land the change from there.
+`jw merge` deletes the `greeting` checkout directory after landing its change.
+
+```bash
+jw merge greeting
+jj log -r 'parents(@)'
+jw list
+```
+
+The log shows `Add a greeting` immediately before your working-copy change.
+`jw list` shows only `default`.
+See [Merging workspaces](#merging-workspaces) for more options.
 
 ## Why
 
@@ -71,23 +156,7 @@ so cleanup belongs to the app. `jw` workspace lifecycle is optional. The
 and ownership checks. `jw context` and `jw adopt` do not initialize or adopt a Git
 worktree into JJ.
 
-## Install
-
-### Homebrew
-
-Install from the public tap:
-
-```bash
-brew install EzraCerpac/tap/jj-waltz
-```
-
-### Cargo
-
-```bash
-cargo install --git https://github.com/EzraCerpac/jj-waltz --locked
-```
-
-### Herdr plugin
+## Herdr plugin
 
 Install the bundled Herdr UI to create and remove `jw` workspaces from Herdr:
 
@@ -159,30 +228,7 @@ creation. With Watchman configured, or if JJ rejects the copied working-copy
 state, `jw` also recreates through the ordinary path. Every fallback preserves
 the current workspace’s sparse patterns.
 
-## Shell setup
-
-Initialize your shell so `jw switch`, `jw ^`, and `jw -` can change the
-current shell directory:
-
-```bash
-# bash
-eval "$(jw shell init bash)"
-
-# zsh
-eval "$(jw shell init zsh)"
-
-# fish
-jw shell init fish | source
-
-# elvish
-eval (jw shell init elvish | slurp)
-
-# PowerShell
-jw shell init powershell | Out-String | Invoke-Expression
-```
-
-Without shell initialization, the raw `jw` binary can only print the target path
-or status; it cannot change the directory of the parent shell process.
+## Shell completions
 
 To generate completions manually:
 
@@ -194,10 +240,9 @@ jw shell completions elvish
 jw shell completions powershell
 ```
 
-## Quick start
+## More workspace commands
 
 ```bash
-jw switch feature-api
 jw add frontend tests docs
 jw switch frontend tests docs
 jw switch -x opencode feature-ui
@@ -320,8 +365,7 @@ such as a local secret, and one JJ leaves untracked although it is not ignored, 
 a file `snapshot.auto-track` excludes or one too large to snapshot. Before changing
 anything, `jw merge` refuses if any precious file has no identical copy at the same path
 in the default workspace, and lists each one with the ignore file, line, and pattern that
-decided it. Copies cloned from the default workspace, as `jw add --cow-all` creates,
-count as identical. Move regenerable patterns into a trash section, pass `--keep-dir` to
+decided it. Move regenerable patterns into a trash section, pass `--keep-dir` to
 land and forget the workspace while keeping its directory, pass `-f`/`--force` to skip
 the check and delete the directory with those files, or delete or move the listed files
 and rerun.
