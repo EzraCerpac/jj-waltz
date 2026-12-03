@@ -62,11 +62,9 @@ enum Landing {
 /// bookmark it is rebased onto that bookmark, which is fast-forwarded. Removal is planned
 /// before any mutation. It deletes the merged workspace's associated bookmark only when that
 /// bookmark points into the landed stack, and never trunk or the `--into` target. Unless the
-/// directory is kept or `force` is set, merging refuses before any mutation when the
-/// directory holds files JJ does not track that the default workspace has no identical copy
-/// of. A failure before
-/// removal leaves the workspace in place, and rerunning is safe: an already landed stack is
-/// empty.
+/// directory is kept or `force` is set, merge checks for unpreserved files before rewriting
+/// and again before forgetting the workspace. A refusal at the final check keeps the
+/// workspace and any completed landing in place.
 pub fn merge_workspace(request: &MergeRequest) -> Result<MergeOutcome> {
     let inventory = WorkspaceInventory::load()?;
     let name = match &request.workspace {
@@ -93,8 +91,9 @@ pub fn merge_workspace(request: &MergeRequest) -> Result<MergeOutcome> {
     let tracked = source
         .snapshot_tracked_files()
         .with_context(|| format!("failed to snapshot workspace {name}"))?;
-    if !request.keep_dir && !request.force {
-        refuse_unpreserved_files(&source, &tracked, &name, &source_root, &default_root)?;
+    let check_unpreserved = !request.keep_dir && !request.force;
+    if check_unpreserved {
+        refuse_unpreserved_files(&source, &tracked, &name, &default_root)?;
     }
 
     // Merging the current workspace moves the caller to the default workspace, which also
@@ -281,7 +280,7 @@ pub fn merge_workspace(request: &MergeRequest) -> Result<MergeOutcome> {
         }
     }
 
-    if let (true, Landing::Bookmark { name: bookmark }) = (request.push, &landing) {
+    let pushed = if let (true, Landing::Bookmark { name: bookmark }) = (request.push, &landing) {
         source
             .run(["git", "push", "--bookmark", bookmark])
             .with_context(|| {
@@ -289,16 +288,34 @@ pub fn merge_workspace(request: &MergeRequest) -> Result<MergeOutcome> {
                     "{bookmark} was updated locally, but pushing it failed; workspace {name} was kept, rerun `jw merge {name} --into {bookmark} --push` to retry"
                 )
             })?;
-    }
+        true
+    } else {
+        false
+    };
 
-    let removal = workspace::execute_remove_workspace(removal, true)?;
+    let removal = if check_unpreserved {
+        workspace::execute_remove_workspace_with_snapshot(removal, true, |source, name| {
+            source
+                .snapshot_tracked_files()
+                .with_context(|| format!("failed to snapshot workspace {name} before removal"))
+                .and_then(|tracked| refuse_unpreserved_files(source, &tracked, name, &default_root))
+                .with_context(|| {
+                    let push_status = if pushed { " and was pushed" } else { "" };
+                    format!(
+                        "work from workspace {name} is in {target}{push_status}, but cleanup stopped; its directory and registration were kept"
+                    )
+                })
+        })?
+    } else {
+        workspace::execute_remove_workspace(removal, true)?
+    };
 
     Ok(MergeOutcome {
         workspace: name,
         target,
         landed: if squashed { 1 } else { stack.len() },
         squashed,
-        pushed: request.push,
+        pushed,
         removal,
         destination,
         warnings,
@@ -315,9 +332,9 @@ fn refuse_unpreserved_files(
     source: &JjClient,
     tracked: &[PathBuf],
     name: &str,
-    source_root: &Path,
     default_root: &Path,
 ) -> Result<()> {
+    let source_root = source.cwd();
     let check = || {
         let mut classifier = Classifier::new(source.git_root()?, source_root.to_path_buf());
         unpreserved::unpreserved_files(source_root, tracked, default_root, |paths| {

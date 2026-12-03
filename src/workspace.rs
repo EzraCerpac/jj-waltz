@@ -434,6 +434,20 @@ pub fn execute_remove_workspace(
     plan: RemovalPlan,
     delete_bookmarks: bool,
 ) -> Result<RemovalResult> {
+    execute_remove_workspace_with_snapshot(plan, delete_bookmarks, |source, name| {
+        source.run(["status"]).with_context(|| {
+            format!("failed to snapshot workspace {name} before removal; nothing was removed")
+        })?;
+        Ok(())
+    })
+}
+
+/// Run the supplied snapshot and any directory checks before forgetting the workspace.
+pub(crate) fn execute_remove_workspace_with_snapshot(
+    plan: RemovalPlan,
+    delete_bookmarks: bool,
+    snapshot: impl FnOnce(&JjClient, &str) -> Result<()>,
+) -> Result<RemovalResult> {
     let client = JjClient::current()?;
     let current_metadata = metadata_store()?.get(&plan.workspace)?;
     let ownership = crate::ownership::OwnershipView::live(&client);
@@ -447,12 +461,7 @@ pub fn execute_remove_workspace(
     }
     let deleted_dir = plan.delete_dir && plan.path.is_dir();
     if deleted_dir {
-        JjClient::new(&plan.path).run(["status"]).with_context(|| {
-            format!(
-                "failed to snapshot workspace {} before removal; nothing was removed",
-                plan.workspace
-            )
-        })?;
+        snapshot(&JjClient::new(&plan.path), &plan.workspace)?;
     }
     ownership.forget(&plan.workspace, Some(&plan.path), current_metadata.as_ref())?;
 

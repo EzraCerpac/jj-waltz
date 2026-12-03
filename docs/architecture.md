@@ -44,13 +44,13 @@ offline.
   merges and conflicts, and reuses `workspace` removal planning and execution. Before
   any rewrite it decides which associated bookmarks point into the landed stack (only
   those are deleted; trunk and the `--into` target never are) and, unless the directory
-  is kept or `--force` is passed, refuses when `unpreserved` finds untracked files only
-  that checkout has.
+  is kept or `--force` is passed, checks for unpreserved files.
+  It repeats the file check before forgetting the workspace.
 - `unpreserved` walks a checkout's untracked entries (everything not in the snapshot's
   tracked file list) and reports those a directory deletion would lose: not trash, and
-  with no identical copy (same size and modification time, else same bytes) at the same
-  path in a reference checkout. Trash directories are never entered, a directory is
-  decided whole by the rule that decides it, and symlinks are skipped.
+  with no byte-identical copy at the same path in a reference checkout. Trash directories
+  are never entered, a directory is decided whole by the rule that decides it, and
+  symlinks are skipped.
 - `trash` classifies untracked paths with one batched `git check-ignore --verbose` per
   walk level, against the repository's Git directory with the checkout as work tree.
   A path is trash only when the deciding pattern sits in a `# jw:trash` section of its

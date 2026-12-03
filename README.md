@@ -348,9 +348,12 @@ each path (`git check-ignore`), so it needs `git` on `PATH` unless you pass `--k
 `jw merge` refuses the default workspace, conflicted or divergent working copies, merge
 commits, conflicted revisions, and directories holding precious untracked files (unless
 `--force` is passed).
-Removal is planned before any rewrite, so these refusals change nothing. If landing leaves conflicts, or the push fails, the workspace
-is kept; resolve the problem and rerun `jw merge`. Work already landed is not landed
-twice. A conflicted landing names the `jj op restore` operation that undoes it.
+The initial check runs before `jw merge` rewrites your changes.
+If the final file check finds precious files, `jw merge` keeps the checkout and its
+workspace registration. Any completed landing or push stays in place.
+If landing leaves conflicts or the push fails, `jw merge` keeps the workspace.
+Resolve the problem and rerun `jw merge`. It skips work that already landed.
+A conflicted landing names the `jj op restore` operation that undoes it.
 
 ## Removing workspaces
 
